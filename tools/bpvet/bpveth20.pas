@@ -249,7 +249,8 @@ end;
 { A managed const argument is uncounted even when the same place is also passed by var or out. }
 procedure TH20.CheckAliasing(const Body: TPasImplBlock);
 var
-  Nodes: TListBox;
+  Nodes, Writes, WriteDecls: TListBox;
+  WriteHows: TStringList;
   I, J, K: Integer;
   P: TParamsExpr;
   C, D, Other: TPasElement;
@@ -260,6 +261,10 @@ begin
   if Body = nil then
     Exit;
   Nodes := TListBox.Own(TFPList.Create);
+  Writes := TListBox.Own(TFPList.Create);
+  WriteDecls := TListBox.Own(TFPList.Create);
+  WriteHows := TStringList.Create;
+  try
   FNodes.Get.Clear;
   Body.ForEachCall(@Collect, nil);
   Nodes.Get.Assign(FNodes.Get);
@@ -295,6 +300,23 @@ begin
       D := VetRefOf(P.Params[J]);
       if (D = nil) or not IsManagedDecl(D) then
         Continue;
+      { A direct call may write the global passed as const. Inspect its own body for this slice; transitive
+        write summaries are a separate part of H21. }
+      if (C is TPasProcedure) and (TPasProcedure(C).Body <> nil)
+        and (TPasProcedure(C).Body.Body <> nil) then
+      begin
+        Writes.Get.Clear;
+        WriteDecls.Get.Clear;
+        WriteHows.Clear;
+        FNodes.Get.Clear;
+        TPasProcedure(C).Body.Body.ForEachCall(@Collect, nil);
+        Writes.Get.Assign(FNodes.Get);
+        VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows);
+        if WriteDecls.Get.IndexOf(D) >= 0 then
+          Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
+            + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
+            + 'pass a local copy to the const parameter', [D.Name]));
+      end;
       for K := 0 to High(P.Params) do
       begin
         if (K = J) or (K >= PT.Args.Count) or not (P.Params[K] is TPrimitiveExpr) then
@@ -309,6 +331,9 @@ begin
             + 'write can free what it names; pass a local copy to the const parameter', [D.Name]));
       end;
     end;
+  end;
+  finally
+    WriteHows.Free;
   end;
 end;
 
