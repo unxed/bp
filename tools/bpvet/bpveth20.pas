@@ -250,7 +250,7 @@ end;
 procedure TH20.CheckAliasing(const Body: TPasImplBlock);
 var
   Nodes, Writes, WriteDecls: TListBox;
-  WriteHows: TStringList;
+  WriteHows: TLinesBox;
   I, J, K: Integer;
   P: TParamsExpr;
   C, D, Other: TPasElement;
@@ -263,7 +263,7 @@ begin
   Nodes := TListBox.Own(TFPList.Create);
   Writes := TListBox.Own(TFPList.Create);
   WriteDecls := TListBox.Own(TFPList.Create);
-  WriteHows := TStringList.Create;
+  WriteHows := TLinesBox.Own(TStringList.Create);
   try
   FNodes.Get.Clear;
   Body.ForEachCall(@Collect, nil);
@@ -307,11 +307,11 @@ begin
       begin
         Writes.Get.Clear;
         WriteDecls.Get.Clear;
-        WriteHows.Clear;
+        WriteHows.Get.Clear;
         FNodes.Get.Clear;
         TPasProcedure(C).Body.Body.ForEachCall(@Collect, nil);
         Writes.Get.Assign(FNodes.Get);
-        VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows);
+        VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows.Get);
         if WriteDecls.Get.IndexOf(D) >= 0 then
           Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
             + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
@@ -333,7 +333,7 @@ begin
     end;
   end;
   finally
-    WriteHows.Free;
+    WriteHows.Reset;
   end;
 end;
 
