@@ -302,7 +302,8 @@ begin
         Continue;
       { A direct call may write the global passed as const. Inspect its own body for this slice; transitive
         write summaries are a separate part of H21. }
-      if (C is TPasProcedure) and (TPasProcedure(C).Body <> nil)
+      if (C is TPasProcedure) and not TPasProcedure(C).ProcType.IsNested
+        and (TPasProcedure(C).Body <> nil)
         and (TPasProcedure(C).Body.Body <> nil) then
       begin
         Writes.Get.Clear;
