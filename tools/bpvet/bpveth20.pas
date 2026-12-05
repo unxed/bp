@@ -251,7 +251,7 @@ end;
 { A managed const argument is uncounted even when the same place is also passed by var or out. }
 function TH20.WritesTarget(const P: TPasProcedure; const D: TPasElement; const Visited: TFPList): Boolean;
 var
-  Nodes, WriteNodes, WriteDecls: TListBox;
+  Nodes, OneNode, WriteNodes, WriteDecls: TListBox;
   WriteHows: TLinesBox;
   I: Integer;
   Call: TParamsExpr;
@@ -262,28 +262,41 @@ begin
     Exit;
   Visited.Add(P);
   Nodes := TListBox.Own(TFPList.Create);
+  OneNode := TListBox.Own(TFPList.Create);
   WriteNodes := TListBox.Own(TFPList.Create);
   WriteDecls := TListBox.Own(TFPList.Create);
   WriteHows := TLinesBox.Own(TStringList.Create);
   FNodes.Get.Clear;
   P.Body.Body.ForEachCall(@Collect, nil);
   Nodes.Get.Assign(FNodes.Get);
-  { This summary is optional and only trusted when the callee body resolves; preserve bpvet's normal
-    resolver diagnostic for opaque or unsupported bodies instead of leaking an internal exception. }
-  try
-    VetWrites(Nodes.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
-  except
-    on Exception do
-      Exit(False);
-  end;
-  if WriteDecls.Get.IndexOf(D) >= 0 then
-    Exit(True);
   for I := 0 to Nodes.Get.Count - 1 do
   begin
+    { Analyze each node independently: an unresolved unrelated call must not hide writes in
+      another call in the same body. }
+    OneNode.Get.Clear;
+    OneNode.Get.Add(Nodes.Get[I]);
+    WriteNodes.Get.Clear;
+    WriteDecls.Get.Clear;
+    WriteHows.Get.Clear;
+    try
+      VetWrites(OneNode.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+      if WriteDecls.Get.IndexOf(D) >= 0 then
+        Exit(True);
+    except
+      on Exception do
+      begin
+        { an opaque node does not invalidate summaries for the rest of the body }
+      end;
+    end;
     if not ((TObject(Nodes.Get[I]) is TParamsExpr) and (TParamsExpr(Nodes.Get[I]).Kind = pekFuncParams)) then
       Continue;
     Call := TParamsExpr(Nodes.Get[I]);
-    Callee := VetRefOf(Call.Value);
+    try
+      Callee := VetRefOf(Call.Value);
+    except
+      on Exception do
+        Continue;
+    end;
     if (Callee is TPasProcedure) and WritesTarget(TPasProcedure(Callee), D, Visited) then
       Exit(True);
   end;
