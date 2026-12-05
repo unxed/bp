@@ -268,7 +268,14 @@ begin
   FNodes.Get.Clear;
   P.Body.Body.ForEachCall(@Collect, nil);
   Nodes.Get.Assign(FNodes.Get);
-  VetWrites(Nodes.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+  { This summary is optional and only trusted when the callee body resolves; preserve bpvet's normal
+    resolver diagnostic for opaque or unsupported bodies instead of leaking an internal exception. }
+  try
+    VetWrites(Nodes.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+  except
+    on Exception do
+      Exit(False);
+  end;
   if WriteDecls.Get.IndexOf(D) >= 0 then
     Exit(True);
   for I := 0 to Nodes.Get.Count - 1 do
