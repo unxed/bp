@@ -255,7 +255,8 @@ var
   WriteHows: TLinesBox;
   I: Integer;
   WriteAnalysisFailed: Boolean;
-  Call: TParamsExpr;
+  Node: TPasElement;
+  Expr: TPasExpr;
   Callee: TPasElement;
 begin
   Result := False;
@@ -301,11 +302,20 @@ begin
     end;
   for I := 0 to Nodes.Get.Count - 1 do
   begin
-    if not ((TObject(Nodes.Get[I]) is TParamsExpr) and (TParamsExpr(Nodes.Get[I]).Kind = pekFuncParams)) then
+    Node := TPasElement(Nodes.Get[I]);
+    Expr := nil;
+    if (Node is TParamsExpr) and (TParamsExpr(Node).Kind = pekFuncParams) then
+      Expr := TParamsExpr(Node).Value
+    else if Node is TPasImplSimple then
+      Expr := TPasImplSimple(Node).Expr;
+    if Expr = nil then
       Continue;
-    Call := TParamsExpr(Nodes.Get[I]);
+    if (Expr is TParamsExpr) and (TParamsExpr(Expr).Kind = pekFuncParams) then
+      Expr := TParamsExpr(Expr).Value;
+    if (Expr is TBinaryExpr) and (TBinaryExpr(Expr).OpCode = eopSubIdent) then
+      Expr := TBinaryExpr(Expr).right;
     try
-      Callee := VetRefOf(Call.Value);
+      Callee := VetRefOf(Expr);
     except
       on Exception do
         Continue;
