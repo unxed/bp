@@ -254,6 +254,7 @@ var
   Nodes, OneNode, WriteNodes, WriteDecls: TListBox;
   WriteHows: TLinesBox;
   I: Integer;
+  WriteAnalysisFailed: Boolean;
   Call: TParamsExpr;
   Callee: TPasElement;
 begin
@@ -269,25 +270,37 @@ begin
   FNodes.Get.Clear;
   P.Body.Body.ForEachCall(@Collect, nil);
   Nodes.Get.Assign(FNodes.Get);
-  for I := 0 to Nodes.Get.Count - 1 do
-  begin
-    { Analyze each node independently: an unresolved unrelated call must not hide writes in
-      another call in the same body. }
-    OneNode.Get.Clear;
-    OneNode.Get.Add(Nodes.Get[I]);
-    WriteNodes.Get.Clear;
-    WriteDecls.Get.Clear;
-    WriteHows.Get.Clear;
-    try
-      VetWrites(OneNode.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
-      if WriteDecls.Get.IndexOf(D) >= 0 then
-        Exit(True);
-    except
-      on Exception do
-      begin
-        { an opaque node does not invalidate summaries for the rest of the body }
+  WriteAnalysisFailed := False;
+  try
+    VetWrites(Nodes.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+    if WriteDecls.Get.IndexOf(D) >= 0 then
+      Exit(True);
+  except
+    on Exception do
+      WriteAnalysisFailed := True;
+  end;
+  if WriteAnalysisFailed then
+    for I := 0 to Nodes.Get.Count - 1 do
+    begin
+      { An opaque unrelated node must not hide a write elsewhere in the body. }
+      OneNode.Get.Clear;
+      OneNode.Get.Add(Nodes.Get[I]);
+      WriteNodes.Get.Clear;
+      WriteDecls.Get.Clear;
+      WriteHows.Get.Clear;
+      try
+        VetWrites(OneNode.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+        if WriteDecls.Get.IndexOf(D) >= 0 then
+          Exit(True);
+      except
+        on Exception do
+        begin
+          { an opaque node does not invalidate summaries for the rest of the body }
+        end;
       end;
     end;
+  for I := 0 to Nodes.Get.Count - 1 do
+  begin
     if not ((TObject(Nodes.Get[I]) is TParamsExpr) and (TParamsExpr(Nodes.Get[I]).Kind = pekFuncParams)) then
       Continue;
     Call := TParamsExpr(Nodes.Get[I]);
