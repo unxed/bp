@@ -1,9 +1,10 @@
 { SPDX-License-Identifier: MIT }
-{ bpvet: H20 and the first H21 slice of S17 (unxed/bp#207 and #218), in typed mode on a resolved module
+{ bpvet: H20 and H21 slices of S17 (unxed/bp#207 and #218), in typed mode on a resolved module
   (bpvettyped.pas). FPC passes a managed const/constref argument without a reference from every place, so its count
   stays at 1. H20 reports a nested routine that writes a local of its parent passed as const. The H21 slice reports a
-  managed place passed to const and also to var/out in one call. Writes to globals, fields and var parameters through
-  callees, and aliases beyond the same resolved declaration, remain outside this slice.
+  managed place passed to const and also to var/out in one call, and a global written by the called routine or a
+  routine it calls. Writes to fields and var parameters through callees, and aliases beyond the same resolved
+  declaration, remain outside this slice.
   A finding with // UNSAFE: <why> on its line (or in a comment block right above) is not reported; a
   // UNSAFE-UNIT: module is not checked. }
 unit BpvetH20;
@@ -37,6 +38,7 @@ type
     function Marked(const El: TPasElement): Boolean;
     procedure Add(const El: TPasElement; const Msg: String);
     function OwnVar(const O: TPasProcedure; const D: TPasElement): Boolean;
+    function WritesTarget(const P: TPasProcedure; const D: TPasElement; const Visited: TFPList): Boolean;
     procedure CheckCalls(const O: TPasProcedure; const N: TVetNested; const Body: TPasImplBlock;
       const Escaped: TFPList);
   public
@@ -247,10 +249,44 @@ begin
 end;
 
 { A managed const argument is uncounted even when the same place is also passed by var or out. }
+function TH20.WritesTarget(const P: TPasProcedure; const D: TPasElement; const Visited: TFPList): Boolean;
+var
+  Nodes, WriteNodes, WriteDecls: TListBox;
+  WriteHows: TLinesBox;
+  I: Integer;
+  Call: TParamsExpr;
+  Callee: TPasElement;
+begin
+  Result := False;
+  if (P = nil) or (P.Body = nil) or (P.Body.Body = nil) or (Visited.IndexOf(P) >= 0) then
+    Exit;
+  Visited.Add(P);
+  Nodes := TListBox.Own(TFPList.Create);
+  WriteNodes := TListBox.Own(TFPList.Create);
+  WriteDecls := TListBox.Own(TFPList.Create);
+  WriteHows := TLinesBox.Own(TStringList.Create);
+  FNodes.Get.Clear;
+  P.Body.Body.ForEachCall(@Collect, nil);
+  Nodes.Get.Assign(FNodes.Get);
+  VetWrites(Nodes.Get, WriteNodes.Get, WriteDecls.Get, WriteHows.Get);
+  if WriteDecls.Get.IndexOf(D) >= 0 then
+    Exit(True);
+  for I := 0 to Nodes.Get.Count - 1 do
+  begin
+    if not ((TObject(Nodes.Get[I]) is TParamsExpr) and (TParamsExpr(Nodes.Get[I]).Kind = pekFuncParams)) then
+      Continue;
+    Call := TParamsExpr(Nodes.Get[I]);
+    if VetUseOf(Call.Value) <> 'c' then
+      Continue;
+    Callee := VetRefOf(Call.Value);
+    if (Callee is TPasProcedure) and WritesTarget(TPasProcedure(Callee), D, Visited) then
+      Exit(True);
+  end;
+end;
+
 procedure TH20.CheckAliasing(const Body: TPasImplBlock);
 var
-  Nodes, Writes, WriteDecls: TListBox;
-  WriteHows: TLinesBox;
+  Nodes, Visited: TListBox;
   I, J, K: Integer;
   P: TParamsExpr;
   C, D, Other: TPasElement;
@@ -261,10 +297,7 @@ begin
   if Body = nil then
     Exit;
   Nodes := TListBox.Own(TFPList.Create);
-  Writes := TListBox.Own(TFPList.Create);
-  WriteDecls := TListBox.Own(TFPList.Create);
-  WriteHows := TLinesBox.Own(TStringList.Create);
-  try
+  Visited := TListBox.Own(TFPList.Create);
   FNodes.Get.Clear;
   Body.ForEachCall(@Collect, nil);
   Nodes.Get.Assign(FNodes.Get);
@@ -300,20 +333,13 @@ begin
       D := VetRefOf(P.Params[J]);
       if (D = nil) or not IsManagedDecl(D) then
         Continue;
-      { A direct call may write the global passed as const. Inspect its own body for this slice; transitive
-        write summaries are a separate part of H21. }
+      { Follow direct routine calls transitively; opaque and procedure-value calls have no trusted write summary. }
       if (C is TPasProcedure) and not TPasProcedure(C).ProcType.IsNested
         and (TPasProcedure(C).Body <> nil)
         and (TPasProcedure(C).Body.Body <> nil) then
       begin
-        Writes.Get.Clear;
-        WriteDecls.Get.Clear;
-        WriteHows.Get.Clear;
-        FNodes.Get.Clear;
-        TPasProcedure(C).Body.Body.ForEachCall(@Collect, nil);
-        Writes.Get.Assign(FNodes.Get);
-        VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows.Get);
-        if WriteDecls.Get.IndexOf(D) >= 0 then
+        Visited.Get.Clear;
+        if WritesTarget(TPasProcedure(C), D, Visited.Get) then
           Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
             + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
             + 'pass a local copy to the const parameter', [D.Name]));
@@ -332,9 +358,6 @@ begin
             + 'write can free what it names; pass a local copy to the const parameter', [D.Name]));
       end;
     end;
-  end;
-  finally
-    WriteHows.Reset;
   end;
 end;
 
