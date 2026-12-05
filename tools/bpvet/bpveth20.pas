@@ -283,8 +283,6 @@ begin
     if not ((TObject(Nodes.Get[I]) is TParamsExpr) and (TParamsExpr(Nodes.Get[I]).Kind = pekFuncParams)) then
       Continue;
     Call := TParamsExpr(Nodes.Get[I]);
-    if VetUseOf(Call.Value) <> 'c' then
-      Continue;
     Callee := VetRefOf(Call.Value);
     if (Callee is TPasProcedure) and WritesTarget(TPasProcedure(Callee), D, Visited) then
       Exit(True);
