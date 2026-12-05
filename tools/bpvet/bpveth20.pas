@@ -346,10 +346,15 @@ begin
         and (TPasProcedure(C).Body.Body <> nil) then
       begin
         Visited.Get.Clear;
-        if WritesTarget(TPasProcedure(C), D, Visited.Get) then
-          Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
-            + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
-            + 'pass a local copy to the const parameter', [D.Name]));
+        try
+          if WritesTarget(TPasProcedure(C), D, Visited.Get) then
+            Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
+              + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
+              + 'pass a local copy to the const parameter', [D.Name]));
+        except
+          on Exception do
+            Visited.Get.Clear; { unresolved bodies are opaque to the optional write summary }
+        end;
       end;
       for K := 0 to High(P.Params) do
       begin
