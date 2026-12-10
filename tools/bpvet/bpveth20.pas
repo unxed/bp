@@ -2,8 +2,8 @@
 { bpvet: H20 and the first H21 slice of S17 (unxed/bp#207 and #218), in typed mode on a resolved module
   (bpvettyped.pas). FPC passes a managed const/constref argument without a reference from every place, so its count
   stays at 1. H20 reports a nested routine that writes a local of its parent passed as const. The H21 slice reports a
-  managed place passed to const and also to var/out in one call. Writes to globals, fields and var parameters through
-  callees, and aliases beyond the same resolved declaration, remain outside this slice.
+  managed place passed to const and also to var/out in one call. Writes through callees and aliases beyond identical
+  field paths remain outside this slice.
   A finding with // UNSAFE: <why> on its line (or in a comment block right above) is not reported; a
   // UNSAFE-UNIT: module is not checked. }
 unit BpvetH20;
@@ -48,6 +48,25 @@ type
   end;
 
   THBox = specialize TOwned<TH20>;
+
+function SamePlace(const A, B: TPasElement): Boolean;
+var
+  DA, DB: TPasElement;
+begin
+  Result := False;
+  if (A = nil) or (B = nil) then
+    Exit;
+  if (A is TPrimitiveExpr) and (B is TPrimitiveExpr) then
+  begin
+    DA := VetRefOf(A);
+    DB := VetRefOf(B);
+    Exit((DA <> nil) and (DA = DB));
+  end;
+  if (A is TBinaryExpr) and (B is TBinaryExpr)
+    and (TBinaryExpr(A).OpCode = eopSubIdent) and (TBinaryExpr(B).OpCode = eopSubIdent) then
+    Exit(SamePlace(TBinaryExpr(A).left, TBinaryExpr(B).left)
+      and SamePlace(TBinaryExpr(A).right, TBinaryExpr(B).right));
+end;
 
 constructor TH20.Create(const ASrc: TVetSource; const AResolver: TPasResolver);
 begin
@@ -292,17 +311,21 @@ begin
       Continue;
     for J := 0 to High(P.Params) do
     begin
-      if (J >= PT.Args.Count) or not (P.Params[J] is TPrimitiveExpr) then
+      if J >= PT.Args.Count then
         Continue;
       A := TPasArgument(PT.Args[J]);
       if not (A.Access in [argConst, argConstRef]) then
         Continue;
       D := VetRefOf(P.Params[J]);
+      if (D = nil) and (P.Params[J] is TBinaryExpr)
+        and (TBinaryExpr(P.Params[J]).OpCode = eopSubIdent) then
+        D := VetRefOf(TBinaryExpr(P.Params[J]).right);
       if (D = nil) or not IsManagedDecl(D) then
         Continue;
       { A direct call may write the global passed as const. Inspect its own body for this slice; transitive
         write summaries are a separate part of H21. }
-      if (C is TPasProcedure) and not TPasProcedure(C).ProcType.IsNested
+      if (P.Params[J] is TPrimitiveExpr) and (C is TPasProcedure)
+        and not TPasProcedure(C).ProcType.IsNested
         and (TPasProcedure(C).Body <> nil)
         and (TPasProcedure(C).Body.Body <> nil) then
       begin
@@ -320,13 +343,16 @@ begin
       end;
       for K := 0 to High(P.Params) do
       begin
-        if (K = J) or (K >= PT.Args.Count) or not (P.Params[K] is TPrimitiveExpr) then
+        if (K = J) or (K >= PT.Args.Count) then
           Continue;
         A := TPasArgument(PT.Args[K]);
         if not (A.Access in [argVar, argOut]) then
           Continue;
         Other := VetRefOf(P.Params[K]);
-        if Other = D then
+        if (Other = nil) and (P.Params[K] is TBinaryExpr)
+          and (TBinaryExpr(P.Params[K]).OpCode = eopSubIdent) then
+          Other := VetRefOf(TBinaryExpr(P.Params[K]).right);
+        if (Other = D) and SamePlace(P.Params[J], P.Params[K]) then
           Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter and the same '
             + 'place is also passed to a var/out parameter in one call; the const argument is uncounted and the '
             + 'write can free what it names; pass a local copy to the const parameter', [D.Name]));
