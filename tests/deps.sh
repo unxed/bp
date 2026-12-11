@@ -115,7 +115,7 @@ git -C "$a" commit -qam moved
 git -C "$a" tag -f v1.1.0 > /dev/null
 if "$bp" get "$app" > "$tmp/get3.log" 2>&1; then
   bad "bp get accepted a moved tag:" "$tmp/get3.log"
-elif grep -q "$a v1.1.0: deps.lock records the commit $ca, the tag now points to $(git -C "$a" rev-parse v1.1.0): the tag moved" \
+elif grep -q "$a v1.1.0: $app/deps.lock records the commit $ca, the tag now points to $(git -C "$a" rev-parse v1.1.0): the tag moved" \
     "$tmp/get3.log" && cmp -s "$app/deps.lock" "$tmp/lock1"; then
   ok "bp get: a moved tag fails, naming the module and both commits; deps.lock unchanged"
 else
@@ -139,6 +139,8 @@ mv "$tmp/a.away" "$a"
 # bp.mod and bp.sum are the new names; existing deps.txt/deps.lock projects remain supported.
 mv "$app/deps.txt" "$app/bp.mod"
 mv "$app/deps.lock" "$app/bp.sum"
+# Restore the original tag after the moved-tag rejection test above.
+git -C "$a" tag -f v1.1.0 "$ca" > /dev/null
 if "$bp" get "$app" > "$tmp/get-new-names.log" 2>&1 && cmp -s "$tmp/lock1" "$app/bp.sum" \
     && "$bp" build -FE"$app" "$app/app.pas" > "$tmp/build-new-names.log" 2>&1 \
     && [ "$("$app/app")" = "$want" ]; then
