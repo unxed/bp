@@ -103,6 +103,8 @@ begin
       L := TPasImplAssign(N).left;
       if L is TPrimitiveExpr then
         AddOne(VetRefOf(L), L, NameOf(L) + ' := ...', Found, Decls, Hows)
+      else if (L is TBinaryExpr) and (TBinaryExpr(L).OpCode = eopSubIdent) then
+        AddOne(VetRefOf(TBinaryExpr(L).right), L, NameOf(L) + ' := ...', Found, Decls, Hows)
       else if (L is TParamsExpr) and (TParamsExpr(L).Kind = pekArrayParams)
         and (TParamsExpr(L).Value is TPrimitiveExpr) then
         AddOne(VetRefOf(TParamsExpr(L).Value), L, NameOf(L) + '[...] := ...', Found, Decls, Hows);
