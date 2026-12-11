@@ -31,7 +31,7 @@ Versions and what was verified on which targets: §2 (table) and §17 (history).
 | Goroutines: `TGroup/TTask/TChan/Select`, R6–R8 (ext layer, unit `BP`) | **implemented, tests** | §14, `test_go` |
 | Threads without libc (`ext/bpthreads.pas`: `clone`+`futex`+`mmap`), Linux without libc by default | **implemented, tests** (`test_threads`; x86_64, i386, aarch64, Alpine) | §18 |
 | Sum types: example and test; **S13 checks (`case` exhaustiveness, tag)** | example and test (`test_sumtype`); **S13 is implemented in `bpvet`**: a `case` over an enumeration of the module lists every value and has no `else` (`s13_ok`, `s13_bad`, `s13_else_bad`), a variant field is read only in the branch of its tag (a read outside every `case` over its tag is an error, a write is allowed: `s13_variant_ok`, `s13_variant_bad`, `s13_read_ok`, `s13_read_bad`); **implemented, lint tests, CI**. Not checked yet: an enumeration of another unit, labels that are ranges or constants, and that a variant record is made only by its constructor function (a convention) | §16, §6, `test_sumtype`, `tests/lint/s13_*.pas` |
-| Go-style package manager: `deps.txt`, `deps.lock`, MVS, `vendor`, mirrors, Software Heritage, unsafe audit | `deps.txt`, `deps.lock`, MVS, the module cache, `vendor`, mirrors: **implemented, test, CI** (`tools/bp get`, `tools/bp vendor`, `tests/deps.sh`); Software Heritage, the unsafe audit: **plan** | §15 |
+| Go-style package manager: `bp.mod`, `bp.sum`, MVS, `vendor`, mirrors, Software Heritage, unsafe audit | `bp.mod`, `bp.sum` (legacy `deps.txt`/`deps.lock` supported), MVS, the module cache, `vendor`, mirrors: **implemented, test, CI** (`tools/bp get`, `tools/bp vendor`, `tests/deps.sh`); Software Heritage, the unsafe audit: **plan** | §15 |
 | The `sp` tool (`build/test/vet/fmt/doc/get/vendor/unsafe/embed/fuzz`) | **plan only** | §16 |
 | Linter `bpvet` (`tools/bpvet`, on `fcl-passrc`): the frame and rule S7 | **implemented, lint tests, CI** | §6 |
 | `bpvet` rule S4 (`^T`, `@`, pointer arithmetic) | **implemented, lint tests, CI** | §6 |
@@ -916,14 +916,14 @@ and the checksum database `sum.golang.org`). We have no infrastructure of our ow
 |---|---|
 | module path = repository address, no registry | the same: `github.com/acme/json`, `codeberg.org/bob/log`, any git |
 | version = a git tag `vX.Y.Z` (semver) | the same |
-| `go.mod`: `require path version` | `deps.txt`, the same syntax (below) |
+| `go.mod`: `require path version` | `bp.mod`, the same syntax (below) |
 | MVS: of all the requirements on a module the **greatest of the minimums** is taken; no solver, no surprises, updates only on command | the same, the same algorithm |
 | major version v2+ — a new path (`/v2`) | v2+ — **new module names** (`Acme.Json2`): the FPC module namespace is shared per program, and two major versions must coexist in one program |
 | the `go 1.22` line in `go.mod` | the `safe 0.4` line: which version of the rules of this spec the module follows (an analogue of editions in Rust) |
 | `go mod vendor` | `sp vendor` |
 
 ```
-// deps.txt — in the root of the application and in the root of each library
+// bp.mod — in the root of the application and in the root of each library
 module github.com/me/app
 safe 0.4
 require github.com/acme/json v1.4.0
@@ -934,7 +934,7 @@ mirror  github.com/acme/json https://codeberg.org/acme-mirror/json    // optiona
 **What we change: integrity and availability without a proxy**
 
 - **Integrity is git itself.** Git is content-addressed: a commit hash uniquely defines the whole file tree.
-  `deps.lock` stores `path version commit-hash`; a rewritten tag or a substituted repository gives a
+  `bp.sum` stores `path version commit-hash`; a rewritten tag or a substituted repository gives a
   hash mismatch and a build error. A separate checksum database is not needed. An honest caveat: the first addition
   of a dependency is trust on first use (in Go `sum.golang.org` insures against this).
 - **Availability — any instance with the same hash is equivalent.** Since the content is verified by hash, a "proxy"
@@ -945,7 +945,7 @@ mirror  github.com/acme/json https://codeberg.org/acme-mirror/json    // optiona
 
 **Pascal specifics**
 
-- A library is a repository with modules in the root (or in `src/`) and its own `deps.txt`. The build adds
+- A library is a repository with modules in the root (or in `src/`) and its own `bp.mod` (legacy `deps.txt` is read too). The build adds
   `-Fu` for each dependency; for those who need the "file alongside" variant (§2), `sp vendor --flat`
   puts the modules next to the sources.
 - Module names with an owner prefix (`Acme.Json`; FPC supports dotted module names),
@@ -956,17 +956,17 @@ mirror  github.com/acme/json https://codeberg.org/acme-mirror/json    // optiona
   of the dependency.
 
 **First step (2026-11-04).** What exists is what a library on an amateur's GitHub needs, with no hosting of ours:
-`tools/bp get [DIR]` reads `DIR/deps.txt` (`module`, `safe`, `require path vX.Y.Z`, `mirror path URL`, `dirs`; `//`
+`tools/bp get [DIR]` reads `DIR/bp.mod` (`module`, `safe`, `require path vX.Y.Z`, `mirror path URL`, `dirs`; `//`
 comments), mirrors each repository once into `${BP_CACHE:-~/.cache/bp}/mod/<path>.git` (`git clone --mirror`, later
 `git fetch`; the `mirror` lines when the first URL fails; a path that starts with `/` or `file://` is a local
 repository), selects the versions by MVS (the greatest of the versions required by the modules reached; no solver, no
-ranges) and writes `DIR/deps.lock`, one `path version commit` per selected module, sorted by path. A recorded commit
+ranges) and writes `DIR/bp.sum`, one `path version commit` per selected module, sorted by path. A recorded commit
 wins: a tag that now points elsewhere stops `bp get` with both commits named, until its line is deleted from the lock.
 Each selected version is extracted once, read-only, into `mod/<path>@<version>/` (`git archive`, never a checkout).
-`tools/bp build` and `bp fix` read `deps.lock` and add the `dirs` of each module (from its own `deps.txt`, default
+`tools/bp build` and `bp fix` read `bp.sum` and add the `dirs` of each module (from its own `bp.mod`, default
 `. src`) as `-Fu` and `-Fi`, from `vendor/<path>/` when it is there, else from the cache (fetched when missing, so a
 clone with a lock builds without `bp get`); `tools/bp vendor` fills `vendor/` (listed in `vendor/modules.txt`) for a
-build offline and in ten years; `vendor/` is not checked by `bpvet` as a part of the program. The tool is
+build offline and in ten years; legacy `deps.txt`/`deps.lock` projects remain supported. `vendor/` is not checked by `bpvet` as a part of the program. The tool is
 `tools/bpget/bpget.pas`, a program of the dialect that `bp build` checks before it builds it; the test is
 `tests/deps.sh`. This repository is a module itself (`deps.txt`: `module github.com/unxed/bp`, `dirs . safe ext`).
 Not yet: the Software Heritage archive as the last fallback, `bp unsafe` and `deny-unsafe`, `bp vendor --flat`, major
@@ -988,7 +988,7 @@ what is already shipped with FPC (verified: `ptop`, `fpdoc`, `data2inc`, `bin2ob
 | `sp fix` | `go fix`, `cargo fix` | **exists as `tools/bp fix [fpc options] FILE`**: `bpvet --fix` over the directory of `FILE`: the header from the file name (S21), reserved words in lower case (S22), the `// root:` marks of exported routines (S17); the rest is listed, nothing is built |
 | `sp fmt` | `gofmt` | `ptop` with a single fixed config from this repository: one style, no settings; reserved words in lower case (S22) |
 | `sp doc` | `go doc` | `fpdoc` |
-| `sp get / vendor / unsafe` | `go get`, `go mod vendor`, cargo-geiger | §15. **`tools/bp get` and `tools/bp vendor` exist** (`tools/bpget/bpget.pas`, a program of the dialect): MVS over git tags, `deps.lock` with the commits, the module cache, `vendor/`; `bp build` reads `deps.lock`. `unsafe` is a plan |
+| `bp get / vendor / unsafe` | `go get`, `go mod vendor`, cargo-geiger | §15. **`tools/bp get` and `tools/bp vendor` exist** (`tools/bpget/bpget.pas`, a program of the dialect): MVS over git tags, `bp.sum` with the commits (legacy `deps.lock` supported), the module cache, `vendor/`; `bp build` reads `bp.sum` or `deps.lock`. `unsafe` is a plan |
 | `sp embed files` | `//go:embed` | `data2inc`: files are turned into a module with constant arrays |
 | `sp fuzz` | `go test -fuzz` | below |
 

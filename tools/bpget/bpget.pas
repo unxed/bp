@@ -184,7 +184,25 @@ begin
     Fail(Where + ': not a module path: ' + Path);
 end;
 
-{ Reads the text of a deps.txt; Where names it in the messages. }
+{ New projects use bp.mod; deps.txt remains readable during the migration. }
+function ManifestFile(const Dir: String): String;
+begin
+  if FileExists(Dir + '/bp.mod') then
+    Result := Dir + '/bp.mod'
+  else
+    Result := Dir + '/deps.txt';
+end;
+
+{ New projects use bp.sum; deps.lock remains readable during the migration. }
+function SumFile(const Dir: String): String;
+begin
+  if FileExists(Dir + '/bp.sum') or FileExists(Dir + '/bp.mod') then
+    Result := Dir + '/bp.sum'
+  else
+    Result := Dir + '/deps.lock';
+end;
+
+{ Reads a module manifest; Where names it in the messages. }
 function ParseDeps(const Text, Where: String): TDeps;
 var
   Lines, F: TNames;
@@ -412,17 +430,21 @@ begin
     Fail(Path + ': the commit ' + Commit + ' of deps.lock is not in the repository');
 end;
 
-{ The deps.txt of Path at Commit; a module without one has no dependencies. }
+{ The manifest of Path at Commit; a module without one has no dependencies. }
 function DepsAt(const Ctx: TContext; const Path, Commit: String): TDeps;
 var
   Output: String;
+  Name: String;
 begin
   Result := Default(TDeps);
-  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'cat-file', '-e', Commit + ':deps.txt'], Output) then
+  Name := 'bp.mod';
+  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'cat-file', '-e', Commit + ':' + Name], Output) then
+    Name := 'deps.txt';
+  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'cat-file', '-e', Commit + ':' + Name], Output) then
     Exit;
-  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'show', Commit + ':deps.txt'], Output) then
-    Fail(Path + ': git show ' + Commit + ':deps.txt failed: ' + Trim(Output));
-  Result := ParseDeps(Output, Path + '@' + Commit + ':deps.txt');
+  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'show', Commit + ':' + Name], Output) then
+    Fail(Path + ': git show ' + Commit + ':' + Name + ' failed: ' + Trim(Output));
+  Result := ParseDeps(Output, Path + '@' + Commit + ':' + Name);
 end;
 
 { Extracts Commit of the mirror of Path into Target (git archive | tar -x, through a temporary directory). }
@@ -533,10 +555,13 @@ begin
 end;
 
 function ReadApp(const Dir: String): TDeps;
+var
+  Name: String;
 begin
-  if not FileExists(Dir + '/deps.txt') then
-    Fail(Dir + '/deps.txt: no such file');
-  Result := ParseDeps(ReadText(Dir + '/deps.txt'), Dir + '/deps.txt');
+  Name := ManifestFile(Dir);
+  if not FileExists(Name) then
+    Fail(Name + ': no such file');
+  Result := ParseDeps(ReadText(Name), Name);
 end;
 
 { bp get: resolves, checks the commits against deps.lock, extracts the selected versions, writes deps.lock. }
@@ -550,14 +575,14 @@ begin
   App := ReadApp(Dir);
   Ctx.Mirrors := Copy(App.Mirrors);
   List := Resolve(Ctx, App);
-  Old := ReadLock(Dir + '/deps.lock');
+  Old := ReadLock(SumFile(Dir));
   for I := 0 to High(List) do
   begin
     K := Find(Old, List[I].Path);
     if (K >= 0) and (Old[K].Version = List[I].Version) and (Old[K].Commit <> List[I].Commit) then
-      Fail(Format('%s %s: deps.lock records the commit %s, the tag now points to %s: the tag moved or the ' +
-        'repository was replaced; delete the line from deps.lock to accept the new content',
-        [List[I].Path, List[I].Version, Old[K].Commit, List[I].Commit]));
+      Fail(Format('%s %s: %s records the commit %s, the tag now points to %s: the tag moved or the ' +
+        'repository was replaced; delete the line from %s to accept the new content',
+        [List[I].Path, List[I].Version, SumFile(Dir), Old[K].Commit, List[I].Commit, SumFile(Dir)]));
   end;
   for I := 0 to High(List) do
   begin
@@ -571,7 +596,7 @@ begin
     WriteLn(List[I].Path, ' ', List[I].Version, ' ', List[I].Commit, ' (', Url, ')');
   end;
   if LockText(List) <> LockText(Old) then
-    WriteText(Dir + '/deps.lock', LockText(List));
+    WriteText(SumFile(Dir), LockText(List));
 end;
 
 { The directory of a vendored module. }
@@ -587,9 +612,9 @@ var
   I, K: Integer;
   D: String;
 begin
-  if not FileExists(Dir + '/deps.lock') then
-    Fail(Dir + '/deps.lock: no such file; run bp get first');
-  Lock := ReadLock(Dir + '/deps.lock');
+  if not FileExists(SumFile(Dir)) then
+    Fail(SumFile(Dir) + ': no such file; run bp get first');
+  Lock := ReadLock(SumFile(Dir));
   Old := ReadLock(Dir + '/vendor/modules.txt');
   for I := 0 to High(Old) do
     if Find(Lock, Old[I].Path) < 0 then
@@ -628,7 +653,7 @@ var
   I, J, K: Integer;
   M, D: String;
 begin
-  Lock := ReadLock(Dir + '/deps.lock');
+  Lock := ReadLock(SumFile(Dir));
   Vendored := ReadLock(Dir + '/vendor/modules.txt');
   for I := 0 to High(Lock) do
   begin
@@ -637,7 +662,7 @@ begin
     if DirectoryExists(M) then
     begin
       if (K < 0) or (Vendored[K].Version <> Lock[I].Version) or (Vendored[K].Commit <> Lock[I].Commit) then
-        Fail(Lock[I].Path + ': vendor/ does not match deps.lock; run bp vendor');
+        Fail(Lock[I].Path + ': vendor/ does not match ' + SumFile(Dir) + '; run bp vendor');
     end
     else
     begin
@@ -645,8 +670,8 @@ begin
       M := VersionDir(Ctx, Lock[I].Path, Lock[I].Version);
     end;
     Mods := Default(TDeps);
-    if FileExists(M + '/deps.txt') then
-      Mods := ParseDeps(ReadText(M + '/deps.txt'), M + '/deps.txt');
+    if FileExists(ManifestFile(M)) then
+      Mods := ParseDeps(ReadText(ManifestFile(M)), ManifestFile(M));
     if Length(Mods.Dirs) = 0 then
     begin
       SetLength(Mods.Dirs, 2);

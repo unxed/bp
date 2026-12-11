@@ -124,9 +124,10 @@ Linux builds are static and need no libc by default; `-dSAFE_LIBC` switches to l
 FFI with C libraries. `-dSAFE_NO_UTF8` turns off the UTF-8 defaults. The specification: [`safe/SPEC.md`](safe/SPEC.md).
 
 **Dependencies** ([`safe/SPEC.md` §15](safe/SPEC.md), Go modules with git as the registry): write `require
-github.com/acme/json v1.4.0` into `deps.txt` next to the program, run `tools/bp get` (it writes `deps.lock` with the commit
-of each version), then `tools/bp build FILE.pas` finds the units; `tools/bp vendor` copies them into `vendor/`. A library
-is a git repository with a tag `vX.Y.Z` and a `deps.txt` with its `module` line; this repository is `github.com/unxed/bp`.
+github.com/acme/json v1.4.0` into `bp.mod` next to the program, run `tools/bp get` (it writes `bp.sum` with the commit
+of each version), then `tools/bp build FILE.pas` finds the units; `tools/bp vendor` copies them into `vendor/`. Existing
+`deps.txt`/`deps.lock` projects remain supported while they migrate. A library is a git repository with a tag `vX.Y.Z`
+and a `bp.mod` with its `module` line; this repository is `github.com/unxed/bp`.
 
 ## Layout
 

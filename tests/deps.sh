@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/bp get, vendor and build with a deps.lock (safe/SPEC.md §15), over local git repositories: a library a (unit
+# tools/bp get, vendor and build with a bp.sum (safe/SPEC.md §15), over local git repositories: a library a (unit
 # acme.str: Shout at v1.0.0, Whisper added at v1.1.0), a library b (unit bob.greet in src/) that requires a v1.0.0, an
 # application that requires a v1.1.0 and b v1.0.0. Checked: MVS selects a v1.1.0; the program builds and runs; a second
 # get changes nothing; vendor/ builds with a cache that has no module; a moved tag stops get; a mirror line is used
@@ -31,7 +31,7 @@ unit() { # FILE NAME USES INTERFACE IMPLEMENTATION
 
 a=$tmp/a b=$tmp/b app=$tmp/app
 repo "$a"
-printf 'module %s\nsafe 0.6\n' "$a" > "$a/deps.txt"
+printf 'module %s\nsafe 0.6\n' "$a" > "$a/bp.mod"
 unit "$a/acme.str.pas" acme.str 'SysUtils, ' 'function Shout(const S: String): String;' \
   "function Shout(const S: String): String;
 begin
@@ -53,7 +53,7 @@ commit "$a" two v1.1.0
 
 repo "$b"
 mkdir -p "$b/src"
-printf 'module %s\nsafe 0.6\nrequire %s v1.0.0\n' "$b" "$a" > "$b/deps.txt"
+printf 'module %s\nsafe 0.6\nrequire %s v1.0.0\n' "$b" "$a" > "$b/bp.mod"
 unit "$b/src/bob.greet.pas" bob.greet 'acme.str, ' 'function Greet(const Name: String): String;' \
   "function Greet(const Name: String): String;
 begin
@@ -135,6 +135,18 @@ else
   bad "bp get with a mirror line:" "$tmp/get4.log"
 fi
 mv "$tmp/a.away" "$a"
+
+# bp.mod and bp.sum are the new names; existing deps.txt/deps.lock projects remain supported.
+mv "$app/deps.txt" "$app/bp.mod"
+mv "$app/deps.lock" "$app/bp.sum"
+if "$bp" get "$app" > "$tmp/get-new-names.log" 2>&1 && cmp -s "$tmp/lock1" "$app/bp.sum" \
+    && "$bp" build -FE"$app" "$app/app.pas" > "$tmp/build-new-names.log" 2>&1 \
+    && [ "$("$app/app")" = "$want" ]; then
+  ok "bp get/build: bp.mod and bp.sum work; legacy module manifests remain readable"
+else
+  bad "bp.mod/bp.sum compatibility:" "$tmp/get-new-names.log"
+  cat "$tmp/build-new-names.log" 2>/dev/null || true
+fi
 
 # bpget itself is a program of the dialect: it passes bp build (bpvet --strict --typed)
 mkdir -p "$tmp/bpget"

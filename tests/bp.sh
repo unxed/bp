@@ -180,7 +180,7 @@ fi
 
 # bp new: a project that builds, runs and tests itself
 mkdir -p "$tmp/new" "$tmp/newout"
-if (cd "$tmp/new" && "$root/tools/bp" new demo) > "$tmp/new.log" 2>&1 && [ -f "$tmp/new/demo/deps.txt" ] \
+if (cd "$tmp/new" && "$root/tools/bp" new demo) > "$tmp/new.log" 2>&1 && [ -f "$tmp/new/demo/bp.mod" ] \
     && [ -f "$tmp/new/demo/README.md" ] && [ "$(wc -l < "$tmp/new/demo/README.md")" = 3 ] \
     && "$root/tools/bp" build -FE"$tmp/newout" "$tmp/new/demo/demo.pas" >> "$tmp/new.log" 2>&1 \
     && [ "$("$tmp/newout/demo")" = 'Hello from demo' ] \
