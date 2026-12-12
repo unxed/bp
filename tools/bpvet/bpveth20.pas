@@ -336,6 +336,7 @@ begin
         FNodes.Get.Clear;
         TPasProcedure(C).Body.Body.ForEachCall(@Collect, nil);
         Writes.Get.Assign(FNodes.Get);
+        FNodes.Get.Clear;
         VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows.Get);
         for K := 0 to WriteDecls.Get.Count - 1 do
           if (TPasElement(WriteDecls.Get[K]) = D) and SamePlace(P.Params[J], TPasElement(FNodes.Get[K])) then
