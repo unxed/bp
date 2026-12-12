@@ -338,7 +338,7 @@ begin
         Writes.Get.Assign(FNodes.Get);
         VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows.Get);
         for K := 0 to WriteDecls.Get.Count - 1 do
-          if (WriteDecls.Get[K] = D) and SamePlace(P.Params[J], TPasElement(FNodes.Get[K])) then
+          if (TPasElement(WriteDecls.Get[K]) = D) and SamePlace(P.Params[J], TPasElement(FNodes.Get[K])) then
           begin
             Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
               + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
