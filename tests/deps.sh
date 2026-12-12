@@ -150,6 +150,18 @@ else
   cat "$tmp/build-new-names.log" 2>/dev/null || true
 fi
 
+# @latest resolves to the greatest numeric vX.Y.Z tag and writes its concrete version to the lock.
+mkdir -p "$tmp/app-latest"
+printf 'require %s @latest\n' "$a" > "$tmp/app-latest/bp.mod"
+latest=$(git -C "$a" rev-parse v1.1.0)
+if "$bp" get "$tmp/app-latest" > "$tmp/get-latest.log" 2>&1 \
+    && [ "$(cat "$tmp/app-latest/bp.sum")" = "$(printf '%s v1.1.0 %s' "$a" "$latest")" ]; then
+  ok "bp get: @latest selects the greatest semver tag and locks its concrete version"
+else
+  bad "bp get @latest:" "$tmp/get-latest.log"
+  cat "$tmp/app-latest/bp.sum" 2>/dev/null || true
+fi
+
 # bpget itself is a program of the dialect: it passes bp build (bpvet --strict --typed)
 mkdir -p "$tmp/bpget"
 if "$bp" build -FE"$tmp/bpget" -FU"$tmp/bpget" "$root/tools/bpget/bpget.pas" > "$tmp/bpget.log" 2>&1; then

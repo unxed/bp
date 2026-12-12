@@ -956,11 +956,11 @@ mirror  github.com/acme/json https://codeberg.org/acme-mirror/json    // optiona
   of the dependency.
 
 **First step (2026-11-04).** What exists is what a library on an amateur's GitHub needs, with no hosting of ours:
-`tools/bp get [DIR]` reads `DIR/bp.mod` (`module`, `safe`, `require path vX.Y.Z`, `mirror path URL`, `dirs`; `//`
+`tools/bp get [DIR]` reads `DIR/bp.mod` (`module`, `safe`, `require path vX.Y.Z` or `require path @latest`, `mirror path URL`, `dirs`; `//`
 comments), mirrors each repository once into `${BP_CACHE:-~/.cache/bp}/mod/<path>.git` (`git clone --mirror`, later
 `git fetch`; the `mirror` lines when the first URL fails; a path that starts with `/` or `file://` is a local
 repository), selects the versions by MVS (the greatest of the versions required by the modules reached; no solver, no
-ranges) and writes `DIR/bp.sum`, one `path version commit` per selected module, sorted by path. A recorded commit
+ranges; `@latest` selects the greatest numeric `vX.Y.Z` tag) and writes `DIR/bp.sum`, one `path version commit` per selected module, sorted by path. A recorded commit
 wins: a tag that now points elsewhere stops `bp get` with both commits named, until its line is deleted from the lock.
 Each selected version is extracted once, read-only, into `mod/<path>@<version>/` (`git archive`, never a checkout).
 `tools/bp build` and `bp fix` read `bp.sum` and add the `dirs` of each module (from its own `bp.mod`, default
