@@ -225,7 +225,7 @@ begin
     else if (F[0] = 'require') and (Length(F) = 3) then
     begin
       CheckPath(F[1], Ln);
-      if not TryVersion(F[2], V) then
+      if (F[2] <> '@latest') and not TryVersion(F[2], V) then
         Fail(Ln + ': not a version vX.Y.Z: ' + F[2]);
       SetLength(Result.Requires, Length(Result.Requires) + 1);
       Result.Requires[High(Result.Requires)].Path := F[1];
@@ -418,6 +418,26 @@ begin
   Result := Trim(Output);
 end;
 
+{ The greatest vX.Y.Z tag in the mirror of Path. }
+function LatestTag(const Ctx: TContext; const Path: String): String;
+var
+  Output: String;
+  Tags: TNames;
+  I: Integer;
+  V: TSemver;
+begin
+  if not Run('git', ['--git-dir=' + MirrorDir(Ctx, Path), 'for-each-ref', '--format=%(refname:strip=2)',
+      'refs/tags'], Output) then
+    Fail(Path + ': cannot list tags');
+  Result := '';
+  Tags := TextLines(Output);
+  for I := 0 to High(Tags) do
+    if TryVersion(Tags[I], V) and ((Result = '') or Greater(Tags[I], Result)) then
+      Result := Tags[I];
+  if Result = '' then
+    Fail(Path + ': no version tag vX.Y.Z for @latest');
+end;
+
 { Makes sure the mirror of Path has Commit: fetched when it does not. }
 procedure Ensure(var Ctx: TContext; const Path, Commit: String);
 var
@@ -504,6 +524,9 @@ begin
   begin
     R := Queue[I];
     Inc(I);
+    Fetch(Ctx, R.Path);
+    if R.Version = '@latest' then
+      R.Version := LatestTag(Ctx, R.Path);
     Known := False;
     for J := 0 to High(Seen) do
       if Seen[J] = R.Path + '@' + R.Version then
@@ -512,7 +535,6 @@ begin
       Continue;
     SetLength(Seen, Length(Seen) + 1);
     Seen[High(Seen)] := R.Path + '@' + R.Version;
-    Fetch(Ctx, R.Path);
     Commit := TagCommit(Ctx, R.Path, R.Version);
     D := DepsAt(Ctx, R.Path, Commit);
     if (D.Module <> '') and (D.Module <> R.Path) then
