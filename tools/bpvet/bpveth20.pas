@@ -2,8 +2,8 @@
 { bpvet: H20 and the first H21 slice of S17 (unxed/bp#207 and #218), in typed mode on a resolved module
   (bpvettyped.pas). FPC passes a managed const/constref argument without a reference from every place, so its count
   stays at 1. H20 reports a nested routine that writes a local of its parent passed as const. The H21 slice reports a
-  managed place passed to const and also to var/out in one call. Writes through callees and aliases beyond identical
-  field paths remain outside this slice.
+  managed place passed to const and also to var/out in one call, and direct writes to that same place by the called
+  routine. Transitive write summaries and aliases beyond identical field paths remain outside this slice.
   A finding with // UNSAFE: <why> on its line (or in a comment block right above) is not reported; a
   // UNSAFE-UNIT: module is not checked. }
 unit BpvetH20;
@@ -322,9 +322,10 @@ begin
         D := VetRefOf(TBinaryExpr(P.Params[J]).right);
       if (D = nil) or not IsManagedDecl(D) then
         Continue;
-      { A direct call may write the global passed as const. Inspect its own body for this slice; transitive
-        write summaries are a separate part of H21. }
-      if (P.Params[J] is TPrimitiveExpr) and (C is TPasProcedure)
+      { A direct call may write the same managed place passed as const. Inspect its own body for this slice;
+        transitive write summaries are a separate part of H21. }
+      if ((P.Params[J] is TPrimitiveExpr) or ((P.Params[J] is TBinaryExpr)
+        and (TBinaryExpr(P.Params[J]).OpCode = eopSubIdent))) and (C is TPasProcedure)
         and not TPasProcedure(C).ProcType.IsNested
         and (TPasProcedure(C).Body <> nil)
         and (TPasProcedure(C).Body.Body <> nil) then
@@ -335,11 +336,16 @@ begin
         FNodes.Get.Clear;
         TPasProcedure(C).Body.Body.ForEachCall(@Collect, nil);
         Writes.Get.Assign(FNodes.Get);
+        FNodes.Get.Clear;
         VetWrites(Writes.Get, FNodes.Get, WriteDecls.Get, WriteHows.Get);
-        if WriteDecls.Get.IndexOf(D) >= 0 then
-          Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
-            + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
-            + 'pass a local copy to the const parameter', [D.Name]));
+        for K := 0 to WriteDecls.Get.Count - 1 do
+          if (TPasElement(WriteDecls.Get[K]) = D) and SamePlace(P.Params[J], TPasElement(FNodes.Get[K])) then
+          begin
+            Add(P.Params[J], Format('H21 (unxed/bp#218): managed place %s is passed to a const parameter of a routine '
+              + 'that writes the same place; the const argument is uncounted and the write can free what it names; '
+              + 'pass a local copy to the const parameter', [D.Name]));
+            Break;
+          end;
       end;
       for K := 0 to High(P.Params) do
       begin
