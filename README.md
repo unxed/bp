@@ -127,7 +127,8 @@ FFI with C libraries. `-dSAFE_NO_UTF8` turns off the UTF-8 defaults. The specifi
 github.com/acme/json v1.4.0` into `bp.mod` next to the program, run `tools/bp get` (it writes `bp.sum` with the commit
 of each version), then `tools/bp build FILE.pas` finds the units; `tools/bp vendor` copies them into `vendor/`. Existing
 `deps.txt`/`deps.lock` projects remain supported while they migrate. A library is a git repository with a tag `vX.Y.Z`
-and a `bp.mod` with its `module` line; this repository is `github.com/unxed/bp`.
+and a `bp.mod` with its `module` line; `require path @latest` selects the greatest `vX.Y.Z` tag and records the concrete
+version in `bp.sum`; this repository is `github.com/unxed/bp`.
 
 ## Layout
 
